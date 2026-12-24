@@ -123,7 +123,8 @@ void AiEngine::run(const QString &provider, const QString &documentText, const Q
             emit finished(QString(), false, tr("agy CLI was not found in PATH."));
             return;
         }
-        runCli(exe, {"-p", "--output-format", "text"}, prompt);
+        // agy's Go flag parser consumes the token immediately after -p as the prompt.
+        runCli(exe, {"--output-format", "text", "-p=" + prompt}, prompt, false);
     } else if (provider == "gemini-api") {
         const QString key = geminiApiKey();
         if (key.isEmpty()) {
@@ -143,7 +144,7 @@ void AiEngine::run(const QString &provider, const QString &documentText, const Q
     }
 }
 
-void AiEngine::runCli(const QString &program, const QStringList &args, const QString &prompt) {
+void AiEngine::runCli(const QString &program, const QStringList &args, const QString &prompt, bool promptOnStdin) {
     auto *proc = new QProcess(this);
     m_process = proc;
     setBusy(true);
@@ -187,7 +188,8 @@ void AiEngine::runCli(const QString &program, const QStringList &args, const QSt
             });
 
     proc->start(program, args);
-    proc->write(prompt.toUtf8());
+    if (promptOnStdin)
+        proc->write(prompt.toUtf8());
     proc->closeWriteChannel();
 }
 

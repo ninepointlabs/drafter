@@ -37,7 +37,7 @@ signals:
     void finished(const QString &fullText, bool ok, const QString &error);
 
 private:
-    void runCli(const QString &program, const QStringList &args, const QString &prompt);
+    void runCli(const QString &program, const QStringList &args, const QString &prompt, bool promptOnStdin = true);
     void runGeminiApi(const QString &key, const QString &prompt);
     void runAnthropicApi(const QString &key, const QString &prompt);
     void finish(bool ok, const QString &error);
