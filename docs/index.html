@@ -1,0 +1,276 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Drafter — Markdown writing with git versioning, AI CLIs &amp; folderblog</title>
+  <meta name="description" content="A native Omarchy desktop writing app for plain Markdown, git versioning, live inline AI editing, and one-click folderblog publishing.">
+  <meta property="og:title" content="Drafter">
+  <meta property="og:description" content="Plain Markdown, git versioning, live inline AI editing, and folderblog publishing in one native desktop app.">
+  <meta property="og:url" content="https://drafter.ninepointlabs.com/">
+  <link rel="icon" type="image/svg+xml" href="drafter.svg">
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #fafafa;
+      --surface: #ffffff;
+      --border: #e4e4e7;
+      --text: #18181b;
+      --muted: #52525b;
+      --accent: #2563eb;
+      --accent-fg: #ffffff;
+      --code-bg: #f4f4f5;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #0c0d10;
+        --surface: #14161c;
+        --border: #272b35;
+        --text: #f4f4f5;
+        --muted: #a1a1aa;
+        --accent: #3b82f6;
+        --accent-fg: #0b0d12;
+        --code-bg: #1b1e26;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+    }
+    .wrap {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 48px 24px 80px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 56px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 700;
+      font-size: 1.1rem;
+      text-decoration: none;
+      color: var(--text);
+    }
+    .brand img {
+      width: 28px;
+      height: 28px;
+    }
+    nav a {
+      color: var(--muted);
+      text-decoration: none;
+      margin-left: 20px;
+      font-size: 0.95rem;
+    }
+    nav a:hover { color: var(--text); }
+    h1 {
+      font-size: clamp(2rem, 5vw, 3rem);
+      line-height: 1.12;
+      letter-spacing: -0.03em;
+      margin: 0 0 16px;
+    }
+    .lead {
+      font-size: 1.15rem;
+      color: var(--muted);
+      margin: 0 0 32px;
+      max-width: 62ch;
+    }
+    .cta {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      margin-bottom: 56px;
+    }
+    .btn {
+      display: inline-block;
+      padding: 10px 18px;
+      border-radius: 8px;
+      text-decoration: none;
+      font-weight: 600;
+      font-size: 0.95rem;
+      border: 1px solid var(--border);
+      color: var(--text);
+      background: var(--surface);
+    }
+    .btn.primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      gap: 16px;
+      margin-bottom: 56px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 20px;
+    }
+    .card h2 {
+      font-size: 1rem;
+      margin: 0 0 6px;
+    }
+    .card p {
+      margin: 0;
+      color: var(--muted);
+      font-size: 0.92rem;
+    }
+    section {
+      margin-bottom: 48px;
+    }
+    h2.sec {
+      font-size: 1.35rem;
+      letter-spacing: -0.02em;
+      margin: 0 0 14px;
+    }
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px 16px;
+      overflow-x: auto;
+      font-size: 0.88rem;
+      line-height: 1.5;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.9em;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    th, td {
+      text-align: left;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      font-size: 0.92rem;
+    }
+    tr:last-child td { border-bottom: none; }
+    kbd {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 2px 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-size: 0.85em;
+    }
+    footer {
+      border-top: 1px solid var(--border);
+      padding-top: 24px;
+      color: var(--muted);
+      font-size: 0.9rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    footer a { color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <a class="brand" href="/">
+        <img src="drafter.svg" alt="Drafter icon">
+        <span>Drafter</span>
+      </a>
+      <nav>
+        <a href="#features">Features</a>
+        <a href="#install">Install</a>
+        <a href="#shortcuts">Shortcuts</a>
+        <a href="https://github.com/ninepointlabs/drafter">GitHub</a>
+      </nav>
+    </header>
+
+    <main>
+      <h1>Write in Markdown.<br>Edit with any AI CLI.<br>Publish to folderblog.</h1>
+      <p class="lead">
+        Drafter is a native Omarchy desktop writing app (C++ / Qt Quick / QML) that keeps your drafts
+        in git, streams AI revisions right inside the editor, and pushes straight to your folderblog sites.
+      </p>
+      <div class="cta">
+        <a class="btn primary" href="https://github.com/ninepointlabs/drafter">View on GitHub</a>
+        <a class="btn" href="#install">Install</a>
+      </div>
+
+      <div class="grid" id="features">
+        <div class="card">
+          <h2>Plain Markdown + metadata</h2>
+          <p>Write clean <code>.md</code> files with a toggleable folderblog front matter drawer that omits empty fields and preserves custom keys.</p>
+        </div>
+        <div class="card">
+          <h2>Git-backed versions</h2>
+          <p>Drafts live in <code>~/Writing/</code>. Every save commits atomically, with built-in history, unified diffs, and one-click restore.</p>
+        </div>
+        <div class="card">
+          <h2>Live inline AI editing</h2>
+          <p>Streams edits directly into your open document with a pre-AI git snapshot and a Keep / Revert review bar when finished.</p>
+        </div>
+        <div class="card">
+          <h2>Autodetected AI CLIs</h2>
+          <p>Finds <code>claude</code>, <code>agy</code>, <code>muse</code>, <code>grok</code>, <code>gemini</code>, <code>codex</code>, <code>opencode</code>, and <code>llm</code> automatically — plus optional API keys and <code>custom_clis</code>.</p>
+        </div>
+        <div class="card">
+          <h2>folderblog bridge</h2>
+          <p>Detects blogs in <code>~/Blogs/</code>, remembers each draft’s target blog/kind/slug link, publishes draft or live, and runs <code>folderblog check</code>.</p>
+        </div>
+        <div class="card">
+          <h2>Omarchy native</h2>
+          <p>Follows your active Omarchy theme (light/dark, accent, rounding) and language live, with keyboard-first navigation.</p>
+        </div>
+      </div>
+
+      <section id="install">
+        <h2 class="sec">Install</h2>
+        <p>With <a href="https://github.com/ninepointlabs/autonomix-cli">autonomix-cli</a>:</p>
+        <pre><code>autonomix-cli add https://github.com/ninepointlabs/drafter</code></pre>
+        <p>Or build from source:</p>
+        <pre><code>git clone https://github.com/ninepointlabs/drafter.git
+cd drafter
+./bin/build
+cmake --install build --prefix ~/.local</code></pre>
+      </section>
+
+      <section id="shortcuts">
+        <h2 class="sec">Shortcuts</h2>
+        <table>
+          <tbody>
+            <tr><td><kbd>Ctrl+N</kbd></td><td>New draft</td></tr>
+            <tr><td><kbd>Ctrl+S</kbd></td><td>Save &amp; commit version</td></tr>
+            <tr><td><kbd>Ctrl+K</kbd></td><td>Focus AI prompt bar</td></tr>
+            <tr><td><kbd>Ctrl+M</kbd></td><td>Toggle folderblog metadata drawer</td></tr>
+            <tr><td><kbd>Ctrl+H</kbd></td><td>Toggle version history drawer</td></tr>
+            <tr><td><kbd>Ctrl+P</kbd></td><td>Publish to folderblog</td></tr>
+            <tr><td><kbd>Ctrl+,</kbd></td><td>Optional AI API keys</td></tr>
+            <tr><td><kbd>F1</kbd> / <kbd>Ctrl+?</kbd></td><td>Shortcuts overlay</td></tr>
+            <tr><td><kbd>Ctrl+Q</kbd></td><td>Quit</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </main>
+
+    <footer>
+      <span>MIT License &copy; 2026 <a href="https://github.com/ninepointlabs">ninepointlabs</a></span>
+      <a href="https://github.com/ninepointlabs/drafter">github.com/ninepointlabs/drafter</a>
+    </footer>
+  </div>
+</body>
+</html>
