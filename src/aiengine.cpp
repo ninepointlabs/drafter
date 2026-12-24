@@ -47,6 +47,9 @@ bool AiEngine::saveApiKeys(const QString &geminiKey, const QString &anthropicKey
         return false;
     }
     QJsonObject obj;
+    QFile existing(path);
+    if (existing.open(QIODevice::ReadOnly))
+        obj = QJsonDocument::fromJson(existing.readAll()).object();
     if (!geminiKey.trimmed().isEmpty())
         obj.insert("gemini_api_key", geminiKey.trimmed());
     if (!anthropicKey.trimmed().isEmpty())
@@ -69,15 +72,47 @@ bool AiEngine::saveApiKeys(const QString &geminiKey, const QString &anthropicKey
     return true;
 }
 
+QList<AiEngine::CliSpec> AiEngine::knownCliSpecs() {
+    QList<CliSpec> specs{
+        {"claude", "claude", {"-p", "--output-format", "text"}, true},
+        {"agy", "agy", {"--output-format", "text", "-p={prompt}"}, false},
+        {"muse", "muse", {"exec", "{prompt}"}, false},
+        {"grok", "grok", {"--output-format", "plain", "-p", "{prompt}"}, false},
+        {"gemini", "gemini", {"-p", "{prompt}"}, false},
+        {"codex", "codex", {"exec", "{prompt}"}, false},
+        {"opencode", "opencode", {"run", "{prompt}"}, false},
+        {"llm", "llm", {}, true},
+    };
+
+    QFile f(configPath());
+    if (f.open(QIODevice::ReadOnly)) {
+        const QJsonObject obj = QJsonDocument::fromJson(f.readAll()).object();
+        const QJsonArray custom = obj.value("custom_clis").toArray();
+        for (const QJsonValue &val : custom) {
+            const QJsonObject entry = val.toObject();
+            const QString id = entry.value("id").toString().trimmed();
+            const QString exe = entry.value("executable").toString().trimmed();
+            if (id.isEmpty() || exe.isEmpty())
+                continue;
+            QStringList args;
+            for (const QJsonValue &a : entry.value("args").toArray())
+                args << a.toString();
+            const bool stdinMode = entry.value("stdin").toBool(!args.contains("{prompt}") && args.filter("{prompt}").isEmpty());
+            specs.append({id, exe, args, stdinMode});
+        }
+    }
+    return specs;
+}
+
 QStringList AiEngine::availableProviders() const {
     QStringList list;
-    if (!QStandardPaths::findExecutable("claude").isEmpty())
-        list << "claude";
-    if (!QStandardPaths::findExecutable("agy").isEmpty())
-        list << "agy";
-    if (!geminiApiKey().isEmpty())
+    for (const CliSpec &spec : knownCliSpecs()) {
+        if (!QStandardPaths::findExecutable(spec.executable).isEmpty() && !list.contains(spec.id))
+            list << spec.id;
+    }
+    if (!geminiApiKey().isEmpty() && !list.contains("gemini-api"))
         list << "gemini-api";
-    if (!anthropicApiKey().isEmpty())
+    if (!anthropicApiKey().isEmpty() && !list.contains("anthropic-api"))
         list << "anthropic-api";
     if (list.isEmpty())
         list << "claude" << "agy";
@@ -110,38 +145,44 @@ void AiEngine::run(const QString &provider, const QString &documentText, const Q
     m_cancelled = false;
     const QString prompt = buildPrompt(documentText, instruction);
 
-    if (provider == "claude") {
-        const QString exe = QStandardPaths::findExecutable("claude");
-        if (exe.isEmpty()) {
-            emit finished(QString(), false, tr("claude CLI was not found in PATH."));
-            return;
-        }
-        runCli(exe, {"-p", "--output-format", "text"}, prompt);
-    } else if (provider == "agy") {
-        const QString exe = QStandardPaths::findExecutable("agy");
-        if (exe.isEmpty()) {
-            emit finished(QString(), false, tr("agy CLI was not found in PATH."));
-            return;
-        }
-        // agy's Go flag parser consumes the token immediately after -p as the prompt.
-        runCli(exe, {"--output-format", "text", "-p=" + prompt}, prompt, false);
-    } else if (provider == "gemini-api") {
+    if (provider == "gemini-api") {
         const QString key = geminiApiKey();
         if (key.isEmpty()) {
             emit finished(QString(), false, tr("GEMINI_API_KEY is not configured."));
             return;
         }
         runGeminiApi(key, prompt);
-    } else if (provider == "anthropic-api") {
+        return;
+    }
+    if (provider == "anthropic-api") {
         const QString key = anthropicApiKey();
         if (key.isEmpty()) {
             emit finished(QString(), false, tr("ANTHROPIC_API_KEY is not configured."));
             return;
         }
         runAnthropicApi(key, prompt);
-    } else {
-        emit finished(QString(), false, tr("Unknown AI provider: %1").arg(provider));
+        return;
     }
+
+    for (const CliSpec &spec : knownCliSpecs()) {
+        if (spec.id != provider)
+            continue;
+        const QString exe = QStandardPaths::findExecutable(spec.executable);
+        if (exe.isEmpty()) {
+            emit finished(QString(), false, tr("%1 CLI was not found in PATH.").arg(spec.executable));
+            return;
+        }
+        QStringList expandedArgs;
+        expandedArgs.reserve(spec.args.size());
+        for (QString arg : spec.args) {
+            arg.replace("{prompt}", prompt);
+            expandedArgs << arg;
+        }
+        runCli(exe, expandedArgs, prompt, spec.promptOnStdin);
+        return;
+    }
+
+    emit finished(QString(), false, tr("Unknown AI provider: %1").arg(provider));
 }
 
 void AiEngine::runCli(const QString &program, const QStringList &args, const QString &prompt, bool promptOnStdin) {

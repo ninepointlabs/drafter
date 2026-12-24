@@ -1,4 +1,5 @@
 {
+  "%1 CLI was not found in PATH.": "%1 CLI was not found in PATH.",
   "AI API keys (optional)": "AI API keys (optional)",
   "AI command exited with code %1.": "AI command exited with code %1.",
   "AI edit applied — keep this version or revert?": "AI edit applied — keep this version or revert?",
@@ -91,8 +92,6 @@
   "Weight (pages only)": "Weight (pages only)",
   "Workspace path is not set.": "Workspace path is not set.",
   "Write in Markdown…": "Write in Markdown…",
-  "agy CLI was not found in PATH.": "agy CLI was not found in PATH.",
-  "claude CLI was not found in PATH.": "claude CLI was not found in PATH.",
   "folderblog metadata": "folderblog metadata",
   "git command timed out.": "git command timed out."
 }

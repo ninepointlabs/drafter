@@ -14,8 +14,18 @@ public:
     explicit AiEngine(QObject *parent = nullptr);
     ~AiEngine() override;
 
-    // Discovers available providers in priority order: installed CLIs first, then API key providers.
+    struct CliSpec {
+        QString id;
+        QString executable;
+        QStringList args; // "{prompt}" is replaced with the prompt text; if absent, prompt is sent on stdin.
+        bool promptOnStdin = false;
+    };
+
+    // Discovers available providers in priority order: installed CLIs first, then custom CLIs, then API key providers.
     QStringList availableProviders() const;
+
+    // Built-in known CLI specs (plus any custom_clis from ~/.config/drafter/config.json).
+    static QList<CliSpec> knownCliSpecs();
 
     bool isBusy() const { return m_busy; }
 

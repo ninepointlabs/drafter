@@ -203,6 +203,15 @@ private slots:
         QCOMPARE(FrontMatter::slugify("My First Post!.md"), QString("my-first-post"));
     }
 
+    void aiAutodetectsInstalledClis() {
+        AiEngine engine;
+        const QStringList providers = engine.availableProviders();
+        QVERIFY(!providers.isEmpty());
+        QCOMPARE(providers.size(), QSet<QString>(providers.begin(), providers.end()).size());
+        const QList<AiEngine::CliSpec> specs = AiEngine::knownCliSpecs();
+        QVERIFY(specs.size() >= 8);
+    }
+
     void backendCreatesSavesVersionsAndRestores() {
         QTemporaryDir ws, blogs;
         Backend backend(ws.path(), blogs.path());
