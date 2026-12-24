@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Drafter
+Comment=One line on what it does
+Exec=drafter %f
+Icon=drafter
+Terminal=false
+Categories=Utility;
+StartupWMClass=drafter
