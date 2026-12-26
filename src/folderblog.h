@@ -1,6 +1,8 @@
 #pragma once
 
 #include <QObject>
+#include <QPointer>
+#include <QProcess>
 #include <QString>
 #include <QStringList>
 
@@ -8,6 +10,7 @@ class FolderBlog : public QObject {
     Q_OBJECT
 public:
     explicit FolderBlog(QObject *parent = nullptr);
+    ~FolderBlog() override;
 
     void setBlogsRoot(const QString &path);
     QString blogsRoot() const { return m_blogsRoot; }
@@ -28,4 +31,5 @@ signals:
 
 private:
     QString m_blogsRoot;
+    QPointer<QProcess> m_checkProcess;
 };

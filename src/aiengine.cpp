@@ -13,11 +13,25 @@
 AiEngine::AiEngine(QObject *parent) : QObject(parent) {}
 
 AiEngine::~AiEngine() {
-    cancel();
+    m_cancelled = true;
+    if (m_process) {
+        m_process->disconnect();
+        if (m_process->state() != QProcess::NotRunning) {
+            m_process->kill();
+            m_process->waitForFinished(1000);
+        }
+        m_process.clear();
+    }
+    if (m_reply) {
+        m_reply->disconnect();
+        m_reply->abort();
+        m_reply.clear();
+    }
 }
 
 QString AiEngine::configPath() {
-    return QDir::homePath() + "/.config/drafter/config.json";
+    const QString env = qEnvironmentVariable("DRAFTER_CONFIG_PATH").trimmed();
+    return env.isEmpty() ? QDir::homePath() + "/.config/drafter/config.json" : env;
 }
 
 QString AiEngine::readConfigKey(const QString &key) {
@@ -137,8 +151,22 @@ void AiEngine::setBusy(bool busy) {
 }
 
 void AiEngine::run(const QString &provider, const QString &documentText, const QString &instruction) {
-    if (m_busy)
-        cancel();
+    if (m_process) {
+        m_process->disconnect();
+        if (m_process->state() != QProcess::NotRunning) {
+            m_process->kill();
+            m_process->waitForFinished(1000);
+        }
+        m_process->deleteLater();
+        m_process.clear();
+    }
+    if (m_reply) {
+        m_reply->disconnect();
+        m_reply->abort();
+        m_reply->deleteLater();
+        m_reply.clear();
+    }
+    setBusy(false);
 
     m_accumulated.clear();
     m_sseBuffer.clear();
@@ -191,6 +219,8 @@ void AiEngine::runCli(const QString &program, const QStringList &args, const QSt
     setBusy(true);
 
     connect(proc, &QProcess::readyReadStandardOutput, this, [this, proc] {
+        if (m_process != proc)
+            return;
         const QString chunk = QString::fromUtf8(proc->readAllStandardOutput());
         if (!chunk.isEmpty()) {
             m_accumulated += chunk;
@@ -198,8 +228,8 @@ void AiEngine::runCli(const QString &program, const QStringList &args, const QSt
         }
     });
 
-    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
-        if (m_cancelled)
+    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError errCode) {
+        if (m_process != proc || m_cancelled || errCode != QProcess::FailedToStart)
             return;
         const QString err = proc->errorString();
         m_process.clear();
@@ -209,6 +239,8 @@ void AiEngine::runCli(const QString &program, const QStringList &args, const QSt
 
     connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
             [this, proc](int exitCode, QProcess::ExitStatus status) {
+                if (m_process != proc)
+                    return;
                 const QString tail = QString::fromUtf8(proc->readAllStandardOutput());
                 if (!tail.isEmpty()) {
                     m_accumulated += tail;
@@ -249,6 +281,8 @@ void AiEngine::runGeminiApi(const QString &key, const QString &prompt) {
     setBusy(true);
 
     connect(reply, &QNetworkReply::readyRead, this, [this, reply] {
+        if (m_reply != reply)
+            return;
         m_sseBuffer += reply->readAll();
         while (true) {
             const qsizetype nl = m_sseBuffer.indexOf('\n');
@@ -277,6 +311,8 @@ void AiEngine::runGeminiApi(const QString &key, const QString &prompt) {
     });
 
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        if (m_reply != reply)
+            return;
         const bool ok = (reply->error() == QNetworkReply::NoError);
         const QString err = ok ? QString() : reply->errorString();
         m_reply.clear();
@@ -302,6 +338,8 @@ void AiEngine::runAnthropicApi(const QString &key, const QString &prompt) {
     setBusy(true);
 
     connect(reply, &QNetworkReply::readyRead, this, [this, reply] {
+        if (m_reply != reply)
+            return;
         m_sseBuffer += reply->readAll();
         while (true) {
             const qsizetype nl = m_sseBuffer.indexOf('\n');
@@ -326,6 +364,8 @@ void AiEngine::runAnthropicApi(const QString &key, const QString &prompt) {
     });
 
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
+        if (m_reply != reply)
+            return;
         const bool ok = (reply->error() == QNetworkReply::NoError);
         const QString err = ok ? QString() : reply->errorString();
         m_reply.clear();

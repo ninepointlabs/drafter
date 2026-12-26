@@ -14,11 +14,24 @@ static QString unquote(const QString &value) {
         const QChar quote = trimmed.front();
         trimmed = trimmed.mid(1, trimmed.size() - 2);
         if (quote == '"') {
-            trimmed.replace("\\\"", "\"");
-            trimmed.replace("\\\\", "\\");
-        } else {
-            trimmed.replace("''", "'");
+            QString out;
+            out.reserve(trimmed.size());
+            for (qsizetype i = 0; i < trimmed.size(); ++i) {
+                if (trimmed[i] == '\\' && i + 1 < trimmed.size()) {
+                    const QChar next = trimmed[++i];
+                    if (next == '"' || next == '\\')
+                        out += next;
+                    else {
+                        out += '\\';
+                        out += next;
+                    }
+                } else {
+                    out += trimmed[i];
+                }
+            }
+            return out;
         }
+        trimmed.replace("''", "'");
     }
     return trimmed;
 }
@@ -89,13 +102,39 @@ ParsedDocument parse(const QString &raw) {
     }
 
     result.hasFrontMatter = true;
-    const QString header = raw.mid(firstNl + 1, closingStart - (firstNl + 1));
+    QString header = raw.mid(firstNl + 1, closingStart - (firstNl + 1));
+    if (header.endsWith('\n'))
+        header.chop(1);
+    if (header.endsWith('\r'))
+        header.chop(1);
     const QStringList known = knownKeys();
 
-    for (QString line : header.split('\n')) {
+    const QStringList headerLines = header.isEmpty() ? QStringList{} : header.split('\n');
+    bool collectingTags = false;
+    QStringList blockTags;
+
+    auto flushBlockTags = [&] {
+        if (collectingTags) {
+            if (!blockTags.isEmpty())
+                result.meta.insert("tags", blockTags.join(", "));
+            blockTags.clear();
+            collectingTags = false;
+        }
+    };
+
+    for (QString line : headerLines) {
         if (line.endsWith('\r'))
             line.chop(1);
         const QString trimmed = line.trimmed();
+        if (collectingTags) {
+            if (trimmed.startsWith("- ")) {
+                const QString tag = unquote(trimmed.mid(2));
+                if (!tag.isEmpty())
+                    blockTags << tag;
+                continue;
+            }
+            flushBlockTags();
+        }
         if (trimmed.isEmpty() || trimmed.startsWith('#')) {
             result.extraLines << line;
             continue;
@@ -114,11 +153,16 @@ ParsedDocument parse(const QString &raw) {
         if (key == "draft") {
             result.meta.insert(key, val.compare("true", Qt::CaseInsensitive) == 0);
         } else if (key == "tags") {
-            result.meta.insert(key, parseTags(val).join(", "));
+            if (val.isEmpty()) {
+                collectingTags = true;
+            } else {
+                result.meta.insert(key, parseTags(val).join(", "));
+            }
         } else {
             result.meta.insert(key, unquote(val));
         }
     }
+    flushBlockTags();
 
     result.body = raw.mid(closingEnd);
     return result;

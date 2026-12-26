@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
 Name=Drafter
-Comment=One line on what it does
+Comment=Plain Markdown writer with git history, AI editing, and folderblog publishing
 Exec=drafter %f
 Icon=drafter
 Terminal=false
-Categories=Utility;
+Categories=Utility;TextEditor;
 StartupWMClass=drafter

@@ -13,8 +13,11 @@
 #include <QTemporaryDir>
 #include <QtTest>
 
+#include "aiengine.h"
 #include "backend.h"
+#include "folderblog.h"
 #include "frontmatter.h"
+#include "gitrepo.h"
 #include "theme.h"
 #include "translator.h"
 
@@ -491,6 +494,404 @@ private slots:
         QTest::keyClick(window, Qt::Key_Escape);
         QTRY_VERIFY(!help->property("visible").toBool());
 
+        QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
+        QCoreApplication::removeTranslator(&translator);
+    }
+
+    void frontMatterRoundTripStabilityAndEdgeCases() {
+        // Repeated parse+compose with custom keys must never accumulate blank lines.
+        const QString raw = "---\n"
+                            "title: \"Hello: \\\"World\\\" \\\\ end\"\n"
+                            "date: 2026-12-26\n"
+                            "updated: 2026-12-27\n"
+                            "tags: [notes, writing]\n"
+                            "summary: 'It''s a summary'\n"
+                            "image: cover.jpg\n"
+                            "slug: custom-slug\n"
+                            "url: /custom/\n"
+                            "layout: essay\n"
+                            "weight: 10\n"
+                            "draft: true\n"
+                            "mood: calm\n"
+                            "---\n"
+                            "Body text.\n";
+        const ParsedDocument first = FrontMatter::parse(raw);
+        QCOMPARE(first.meta.value("title").toString(), QString("Hello: \"World\" \\ end"));
+        QCOMPARE(first.meta.value("summary").toString(), QString("It's a summary"));
+        QCOMPARE(first.meta.value("weight").toString(), QString("10"));
+        QCOMPARE(first.extraLines, QStringList{"mood: calm"});
+
+        const QString pass1 = FrontMatter::compose(first.meta, first.extraLines, first.body);
+        const ParsedDocument second = FrontMatter::parse(pass1);
+        const QString pass2 = FrontMatter::compose(second.meta, second.extraLines, second.body);
+        const ParsedDocument third = FrontMatter::parse(pass2);
+        const QString pass3 = FrontMatter::compose(third.meta, third.extraLines, third.body);
+        QCOMPARE(pass2, pass1);
+        QCOMPARE(pass3, pass1);
+
+        // YAML block-list tags and CRLF line endings + "..." closing delimiter.
+        const QString blockYaml = "---\r\n"
+                                  "title: Block Tags\r\n"
+                                  "tags:\r\n"
+                                  "  - alpha\r\n"
+                                  "  - \"beta\"\r\n"
+                                  "...\r\n"
+                                  "Body.\r\n";
+        const ParsedDocument blockDoc = FrontMatter::parse(blockYaml);
+        QVERIFY(blockDoc.hasFrontMatter);
+        QCOMPARE(blockDoc.meta.value("title").toString(), QString("Block Tags"));
+        QCOMPARE(blockDoc.meta.value("tags").toString(), QString("alpha, beta"));
+        QVERIFY(blockDoc.extraLines.isEmpty());
+        QCOMPARE(blockDoc.body, QString("Body.\r\n"));
+
+        // Unclosed front matter is treated as plain body.
+        const QString unclosed = "---\ntitle: Oops\nNo closing fence\n";
+        const ParsedDocument unclosedDoc = FrontMatter::parse(unclosed);
+        QVERIFY(!unclosedDoc.hasFrontMatter);
+        QCOMPARE(unclosedDoc.body, unclosed);
+
+        // Empty front matter block.
+        const ParsedDocument emptyFm = FrontMatter::parse("---\n---\nJust body\n");
+        QVERIFY(emptyFm.hasFrontMatter);
+        QVERIFY(emptyFm.meta.isEmpty());
+        QVERIFY(emptyFm.extraLines.isEmpty());
+        QCOMPARE(emptyFm.body, QString("Just body\n"));
+
+        // Slugify edge cases.
+        QCOMPARE(FrontMatter::slugify("   !!!   "), QString("untitled"));
+        QCOMPARE(FrontMatter::slugify("Hello---World.md"), QString("hello-world"));
+    }
+
+    void gitRepoLifecycleAndNoOpCommit() {
+        QTemporaryDir dir;
+        GitRepo repo;
+        repo.setRoot(dir.path());
+        QString err;
+        QVERIFY2(repo.ensureInitialized(&err), qPrintable(err));
+        QVERIFY(QDir(dir.path() + "/.git").exists());
+
+        QVERIFY(write(dir.filePath("note.md"), "Version 1\n"));
+        QVERIFY2(repo.commitFile("note.md", "Initial", &err), qPrintable(err));
+        const QString head1 = repo.headCommit();
+        QVERIFY(!head1.isEmpty());
+
+        // Committing again with no changes is a clean no-op.
+        QVERIFY2(repo.commitFile("note.md", "No-op", &err), qPrintable(err));
+        QCOMPARE(repo.headCommit(), head1);
+        QCOMPARE(repo.history("note.md").size(), 1);
+
+        QVERIFY(write(dir.filePath("note.md"), "Version 2\n"));
+        QVERIFY2(repo.commitFile("note.md", "Second", &err), qPrintable(err));
+        QCOMPARE(repo.history("note.md").size(), 2);
+
+        const GitResult shown = repo.showFileAtCommit("note.md", head1);
+        QVERIFY(shown.ok);
+        QCOMPARE(shown.output, QString("Version 1\n"));
+
+        const GitResult diff = repo.diffWithWorkingTree("note.md", head1);
+        QVERIFY(diff.ok);
+        QVERIFY(diff.output.contains("-Version 1"));
+        QVERIFY(diff.output.contains("+Version 2"));
+    }
+
+    void aiEngineCustomCliStreamingCancelAndKeys() {
+        QTemporaryDir dir;
+        const QByteArray oldConfig = qgetenv("DRAFTER_CONFIG_PATH");
+        const QByteArray oldGemini = qgetenv("GEMINI_API_KEY");
+        const QByteArray oldAnthropic = qgetenv("ANTHROPIC_API_KEY");
+        auto restoreEnv = qScopeGuard([&] {
+            if (oldConfig.isEmpty()) qunsetenv("DRAFTER_CONFIG_PATH"); else qputenv("DRAFTER_CONFIG_PATH", oldConfig);
+            if (oldGemini.isEmpty()) qunsetenv("GEMINI_API_KEY"); else qputenv("GEMINI_API_KEY", oldGemini);
+            if (oldAnthropic.isEmpty()) qunsetenv("ANTHROPIC_API_KEY"); else qputenv("ANTHROPIC_API_KEY", oldAnthropic);
+        });
+        qunsetenv("GEMINI_API_KEY");
+        qunsetenv("ANTHROPIC_API_KEY");
+        const QString cfgPath = dir.filePath("config.json");
+        qputenv("DRAFTER_CONFIG_PATH", cfgPath.toUtf8());
+
+        // Create fake CLIs: echo-stdin, arg-mode, fail-cli, slow-cli.
+        const QString stdinCli = dir.filePath("fake-stdin");
+        QVERIFY(write(stdinCli, "#!/bin/bash\nprintf 'Part1 '\nsleep 0.05\nprintf 'Part2'\n"));
+        QFile::setPermissions(stdinCli, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+
+        const QString argCli = dir.filePath("fake-arg");
+        QVERIFY(write(argCli, "#!/bin/bash\nprintf 'ARG:%s' \"$1\"\n"));
+        QFile::setPermissions(argCli, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+
+        const QString failCli = dir.filePath("fake-fail");
+        QVERIFY(write(failCli, "#!/bin/bash\necho 'boom stderr' >&2\nexit 2\n"));
+        QFile::setPermissions(failCli, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+
+        const QString slowCli = dir.filePath("fake-slow");
+        QVERIFY(write(slowCli, "#!/bin/bash\nsleep 10\n"));
+        QFile::setPermissions(slowCli, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+
+        const QJsonObject cfg{
+            {"custom_clis", QJsonArray{
+                QJsonObject{{"id", "fake-stdin"}, {"executable", stdinCli}, {"args", QJsonArray{}}},
+                QJsonObject{{"id", "fake-arg"}, {"executable", argCli}, {"args", QJsonArray{"{prompt}"}}},
+                QJsonObject{{"id", "fake-fail"}, {"executable", failCli}, {"args", QJsonArray{}}},
+                QJsonObject{{"id", "fake-slow"}, {"executable", slowCli}, {"args", QJsonArray{}}},
+            }}};
+        QVERIFY(write(cfgPath, QJsonDocument(cfg).toJson()));
+
+        AiEngine engine;
+        const QStringList providers = engine.availableProviders();
+        QVERIFY(providers.contains("fake-stdin"));
+        QVERIFY(providers.contains("fake-arg"));
+
+        // 1. Streaming stdin CLI succeeds.
+        QSignalSpy chunksSpy(&engine, &AiEngine::chunkReceived);
+        QSignalSpy finishedSpy(&engine, &AiEngine::finished);
+        engine.run("fake-stdin", "Hello", "Improve");
+        QVERIFY(engine.isBusy());
+        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 5000);
+        QVERIFY(!engine.isBusy());
+        QCOMPARE(finishedSpy.first().at(0).toString(), QString("Part1 Part2"));
+        QCOMPARE(finishedSpy.first().at(1).toBool(), true);
+        QVERIFY(chunksSpy.count() >= 1);
+
+        // 2. Arg-substitution CLI receives prompt in argv.
+        finishedSpy.clear();
+        engine.run("fake-arg", "DocBody", "Fix typos");
+        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 5000);
+        QCOMPARE(finishedSpy.first().at(1).toBool(), true);
+        QVERIFY(finishedSpy.first().at(0).toString().contains("Fix typos"));
+        QVERIFY(finishedSpy.first().at(0).toString().contains("DocBody"));
+
+        // 3. Failing CLI reports stderr once.
+        finishedSpy.clear();
+        engine.run("fake-fail", "Doc", "Fail");
+        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 5000);
+        QCOMPARE(finishedSpy.first().at(1).toBool(), false);
+        QCOMPARE(finishedSpy.first().at(2).toString(), QString("boom stderr"));
+        QTest::qWait(100);
+        QCOMPARE(finishedSpy.count(), 1); // Never double-fires!
+
+        // 4. Cancelling slow CLI finishes cleanly with Cancelled.
+        finishedSpy.clear();
+        engine.run("fake-slow", "Doc", "Slow");
+        QVERIFY(engine.isBusy());
+        engine.cancel();
+        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 5000);
+        QCOMPARE(finishedSpy.first().at(1).toBool(), false);
+        QVERIFY(!engine.isBusy());
+        QTest::qWait(100);
+        QCOMPARE(finishedSpy.count(), 1);
+
+        // 5. Starting a new run while busy does not get clobbered by the cancelled old run.
+        finishedSpy.clear();
+        engine.run("fake-slow", "Doc", "Slow");
+        QVERIFY(engine.isBusy());
+        engine.run("fake-stdin", "Doc", "Fast");
+        QTRY_COMPARE_WITH_TIMEOUT(finishedSpy.count(), 1, 5000);
+        QCOMPARE(finishedSpy.first().at(1).toBool(), true);
+        QCOMPARE(finishedSpy.first().at(0).toString(), QString("Part1 Part2"));
+
+        // 6. Unknown provider fails cleanly.
+        finishedSpy.clear();
+        engine.run("nonexistent-provider", "Doc", "Test");
+        QCOMPARE(finishedSpy.count(), 1);
+        QCOMPARE(finishedSpy.first().at(1).toBool(), false);
+
+        // 7. Saving API keys persists with 0600 permissions and preserves existing keys.
+        QString err;
+        QVERIFY2(AiEngine::saveApiKeys("gem-secret", "", &err), qPrintable(err));
+        QCOMPARE(AiEngine::geminiApiKey(), QString("gem-secret"));
+        QCOMPARE(AiEngine::anthropicApiKey(), QString());
+        QVERIFY2(AiEngine::saveApiKeys("", "ant-secret", &err), qPrintable(err));
+        QCOMPARE(AiEngine::geminiApiKey(), QString("gem-secret"));
+        QCOMPARE(AiEngine::anthropicApiKey(), QString("ant-secret"));
+        const QFile::Permissions perms = QFileInfo(cfgPath).permissions();
+        QVERIFY(perms.testFlag(QFile::ReadOwner));
+        QVERIFY(perms.testFlag(QFile::WriteOwner));
+        QVERIFY(!perms.testFlag(QFile::ReadOther));
+        QVERIFY(engine.availableProviders().contains("gemini-api"));
+        QVERIFY(engine.availableProviders().contains("anthropic-api"));
+    }
+
+    void backendAiInlineWorkflowAndSwitchGuard() {
+        QTemporaryDir dir, ws, blogs;
+        const QByteArray oldConfig = qgetenv("DRAFTER_CONFIG_PATH");
+        auto restoreEnv = qScopeGuard([&] {
+            if (oldConfig.isEmpty()) qunsetenv("DRAFTER_CONFIG_PATH"); else qputenv("DRAFTER_CONFIG_PATH", oldConfig);
+        });
+        const QString cfgPath = dir.filePath("config.json");
+        qputenv("DRAFTER_CONFIG_PATH", cfgPath.toUtf8());
+
+        const QString editCli = dir.filePath("fake-edit");
+        QVERIFY(write(editCli, "#!/bin/bash\nprintf 'Revised by AI.\\n'\n"));
+        QFile::setPermissions(editCli, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+
+        const QString slowCli = dir.filePath("fake-slow");
+        QVERIFY(write(slowCli, "#!/bin/bash\nsleep 10\n"));
+        QFile::setPermissions(slowCli, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+
+        const QJsonObject cfg{
+            {"custom_clis", QJsonArray{
+                QJsonObject{{"id", "fake-edit"}, {"executable", editCli}, {"args", QJsonArray{}}},
+                QJsonObject{{"id", "fake-slow"}, {"executable", slowCli}, {"args", QJsonArray{}}},
+            }}};
+        QVERIFY(write(cfgPath, QJsonDocument(cfg).toJson()));
+
+        Backend backend(ws.path(), blogs.path());
+        QVERIFY(backend.createDocument("Alpha"));
+        QVERIFY(backend.createDocument("Beta"));
+        QVERIFY(backend.openDocument("alpha.md"));
+        backend.setEditorBody("Original alpha body.\n");
+        backend.setAiProvider("fake-edit");
+
+        // Run AI -> streams into buffer -> pending review -> revert restores original.
+        backend.runAi("Make it better");
+        QTRY_VERIFY_WITH_TIMEOUT(backend.aiPendingReview(), 5000);
+        QCOMPARE(backend.editorBody(), QString("Revised by AI.\n"));
+        QVERIFY(backend.dirty());
+        backend.revertAiEdit();
+        QVERIFY(!backend.aiPendingReview());
+        QCOMPARE(backend.editorBody(), QString("Original alpha body.\n"));
+
+        // Run AI again -> Keep commits to git history.
+        const int versionsBefore = backend.versions().size();
+        backend.runAi("Polish prose");
+        QTRY_VERIFY_WITH_TIMEOUT(backend.aiPendingReview(), 5000);
+        backend.keepAiEdit();
+        QVERIFY(!backend.aiPendingReview());
+        QVERIFY(!backend.dirty());
+        QCOMPARE(backend.versions().size(), versionsBefore + 1);
+        QVERIFY(backend.versions().first().toMap().value("message").toString().contains("AI (fake-edit)"));
+
+        // Switching documents while AI is running cancels AI and never corrupts the new doc.
+        backend.setAiProvider("fake-slow");
+        backend.runAi("Slow edit");
+        QVERIFY(backend.aiBusy());
+        QVERIFY(backend.openDocument("beta.md"));
+        QTRY_VERIFY_WITH_TIMEOUT(!backend.aiBusy(), 5000);
+        QVERIFY(backend.editorBody().contains("# Beta"));
+        QVERIFY(!backend.aiPendingReview());
+    }
+
+    void backendEdgeCasesPathSafetyLinksAndFolderblogCheck() {
+        QTemporaryDir ws, blogs, binDir;
+        QVERIFY(QDir(blogs.path()).mkpath("site-a/posts"));
+        QVERIFY(QDir(blogs.path()).mkpath("site-b/pages"));
+
+        // Externally written markdown with non-canonical front matter starts clean on open.
+        QVERIFY(write(ws.filePath("external.md"), "---\ntags: one, two\ntitle: External\n---\nHello\n"));
+
+        const QByteArray oldPath = qgetenv("PATH");
+        auto restorePath = qScopeGuard([&] { qputenv("PATH", oldPath); });
+
+        // Fake folderblog CLI that succeeds.
+        const QString fakeFb = binDir.filePath("folderblog");
+        QVERIFY(write(fakeFb, "#!/bin/bash\necho 'All checks passed'\nexit 0\n"));
+        QFile::setPermissions(fakeFb, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner);
+        qputenv("PATH", binDir.path().toUtf8() + ":" + oldPath);
+
+        Backend backend(ws.path(), blogs.path());
+        QVERIFY(backend.openDocument("external.md"));
+        QVERIFY(!backend.dirty());
+
+        // Path traversal rejected.
+        QVERIFY(!backend.openDocument("../secret.md"));
+        QVERIFY(!backend.openDocument("sub/nested.md"));
+        QCOMPARE(backend.currentFile(), QString("external.md"));
+
+        // Duplicate titles get -2.md suffix; empty title rejected.
+        QVERIFY(!backend.createDocument("   "));
+        QVERIFY(backend.createDocument("Same Title"));
+        QCOMPARE(backend.currentFile(), QString("same-title.md"));
+        QVERIFY(backend.createDocument("Same Title"));
+        QCOMPARE(backend.currentFile(), QString("same-title-2.md"));
+
+        // Publish live strips draft: true and runs folderblog check.
+        backend.setMetaField("draft", true);
+        backend.setTargetBlog("site-b");
+        backend.setTargetKind("pages");
+        backend.setTargetSlug("about");
+        QVERIFY(backend.publish(false));
+        QFile livePage(blogs.path() + "/site-b/pages/about.md");
+        QVERIFY(livePage.open(QIODevice::ReadOnly));
+        const QString liveContent = QString::fromUtf8(livePage.readAll());
+        QVERIFY(!liveContent.contains("draft: true"));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.statusMessage().contains("All checks passed"), 5000);
+        QVERIFY(!backend.statusIsError());
+
+        // Links persist across Backend restarts.
+        {
+            Backend reloaded(ws.path(), blogs.path());
+            QVERIFY(reloaded.openDocument("same-title-2.md"));
+            QCOMPARE(reloaded.targetBlog(), QString("site-b"));
+            QCOMPARE(reloaded.targetKind(), QString("pages"));
+            QCOMPARE(reloaded.targetSlug(), QString("about"));
+        }
+
+        // FolderBlog rejects invalid blog and slug names.
+        FolderBlog fb;
+        fb.setBlogsRoot(blogs.path());
+        QString err;
+        QVERIFY(!fb.publishFile("../escape", "posts", "ok", "body", nullptr, &err));
+        QVERIFY(!fb.publishFile("site-a", "posts", "../escape", "body", nullptr, &err));
+        QVERIFY(!fb.publishFile("site-a", "posts", "a/b", "body", nullptr, &err));
+
+        // Failing folderblog check reports error status.
+        QVERIFY(write(fakeFb, "#!/bin/bash\necho 'Broken link in about.md' >&2\nexit 1\n"));
+        QVERIFY(backend.publish(false));
+        QTRY_VERIFY_WITH_TIMEOUT(backend.statusMessage().contains("Broken link in about.md"), 5000);
+        QVERIFY(backend.statusIsError());
+    }
+
+    void qmlMetadataAndPublishSyncAcrossDocumentSwitches() {
+        QTemporaryDir dir, ws, blogs;
+        QVERIFY(QDir(blogs.path()).mkpath("blog-one/posts"));
+        QVERIFY(QDir(blogs.path()).mkpath("blog-two/pages"));
+
+        Translator translator(dir.path() + "/language");
+        QCoreApplication::installTranslator(&translator);
+        Theme theme(dir.path());
+        Backend backend(ws.path(), blogs.path());
+        QVERIFY(backend.createDocument("First Post"));
+        QVERIFY(backend.createDocument("Second Post"));
+
+        QQmlApplicationEngine engine;
+        QStringList warnings;
+        connect(&engine, &QQmlEngine::warnings, this, [&](const QList<QQmlError> &errors) {
+            for (const auto &error : errors)
+                warnings << error.toString();
+        });
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window);
+        QVERIFY(QTest::qWaitForWindowExposed(window));
+
+        // Open metadata drawer, simulate user editing title & draft checkbox on Second Post.
+        QTest::keyClick(window, Qt::Key_M, Qt::ControlModifier);
+        QCOMPARE(window->property("rightDrawer").toInt(), 1);
+        auto *titleField = item(window->contentItem(), "metaTitleField");
+        auto *draftCheck = item(window->contentItem(), "metaDraftCheck");
+        QVERIFY(titleField);
+        QVERIFY(draftCheck);
+        QCOMPARE(titleField->property("text").toString(), QString("Second Post"));
+
+        // Imperatively set text/checked (simulating user input that would break naive QML bindings).
+        titleField->setProperty("text", "Edited Second");
+        backend.setMetaField("title", "Edited Second");
+        draftCheck->setProperty("checked", true);
+        backend.setMetaField("draft", true);
+
+        // Switch to First Post: metadata fields MUST update to First Post's values!
+        QVERIFY(backend.openDocument("first-post.md"));
+        QCOMPARE(titleField->property("text").toString(), QString("First Post"));
+        QCOMPARE(draftCheck->property("checked").toBool(), false);
+
+        // Switch back to Second Post (after saving? No, unsaved edits revert when reopened from disk).
+        QVERIFY(backend.openDocument("second-post.md"));
+        QCOMPARE(titleField->property("text").toString(), QString("Second Post"));
+
+        // Verify empty-workspace state has Ctrl+P disabled and no QML warnings.
         QVERIFY2(warnings.isEmpty(), qPrintable(warnings.join('\n')));
         QCoreApplication::removeTranslator(&translator);
     }

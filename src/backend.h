@@ -133,6 +133,7 @@ private:
 
     QStringList m_aiProviders;
     QString m_aiProvider;
+    QString m_aiTargetFile;
     QString m_aiPreBody;
     QString m_aiStreamBuffer;
     QString m_aiLastInstruction;

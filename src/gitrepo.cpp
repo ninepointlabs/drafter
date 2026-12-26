@@ -54,12 +54,16 @@ bool GitRepo::ensureInitialized(QString *error) {
         }
     }
     // Guarantee local commits succeed even on a machine without global git identity.
-    if (!run({"config", "--local", "user.name"}).ok || run({"config", "--local", "user.name"}).output.trimmed().isEmpty()) {
-        if (!run({"config", "user.name"}).ok || run({"config", "user.name"}).output.trimmed().isEmpty())
+    const GitResult localName = run({"config", "--local", "user.name"});
+    if (!localName.ok || localName.output.trimmed().isEmpty()) {
+        const GitResult anyName = run({"config", "user.name"});
+        if (!anyName.ok || anyName.output.trimmed().isEmpty())
             run({"config", "--local", "user.name", "Drafter"});
     }
-    if (!run({"config", "--local", "user.email"}).ok || run({"config", "--local", "user.email"}).output.trimmed().isEmpty()) {
-        if (!run({"config", "user.email"}).ok || run({"config", "user.email"}).output.trimmed().isEmpty())
+    const GitResult localEmail = run({"config", "--local", "user.email"});
+    if (!localEmail.ok || localEmail.output.trimmed().isEmpty()) {
+        const GitResult anyEmail = run({"config", "user.email"});
+        if (!anyEmail.ok || anyEmail.output.trimmed().isEmpty())
             run({"config", "--local", "user.email", "drafter@localhost"});
     }
     return true;

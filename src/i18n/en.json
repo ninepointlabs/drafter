@@ -46,6 +46,7 @@
   "Gemini API key": "Gemini API key",
   "Gemini API key (configured)": "Gemini API key (configured)",
   "Image (cover.jpg or URL)": "Image (cover.jpg or URL)",
+  "Invalid blog name: %1": "Invalid blog name: %1",
   "Invalid slug: %1": "Invalid slug: %1",
   "Keep": "Keep",
   "Keyboard shortcuts": "Keyboard shortcuts",

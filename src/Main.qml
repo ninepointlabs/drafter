@@ -25,6 +25,51 @@ ApplicationWindow {
     property int rightDrawer: 0
     property bool syncLock: false
 
+    function syncMetaFields() {
+        const m = backend.meta
+        const sync = function(field, val) {
+            const next = val || ""
+            if (field.text !== next)
+                field.text = next
+        }
+        sync(metaTitleField, m.title)
+        sync(metaDateField, m.date)
+        sync(metaUpdatedField, m.updated)
+        sync(metaTagsField, m.tags)
+        sync(metaSummaryField, m.summary)
+        sync(metaImageField, m.image)
+        sync(metaSlugField, m.slug)
+        sync(metaUrlField, m.url)
+        sync(metaLayoutField, m.layout)
+        sync(metaWeightField, m.weight)
+        const isDraft = m.draft === true
+        if (metaDraftCheck.checked !== isDraft)
+            metaDraftCheck.checked = isDraft
+    }
+
+    function syncPublishFields() {
+        const blogIdx = Math.max(0, backend.blogs.indexOf(backend.targetBlog))
+        if (publishBlogBox.currentIndex !== blogIdx)
+            publishBlogBox.currentIndex = blogIdx
+        const kindIdx = backend.targetKind === "pages" ? 1 : 0
+        if (publishKindBox.currentIndex !== kindIdx)
+            publishKindBox.currentIndex = kindIdx
+        if (publishSlugField.text !== backend.targetSlug)
+            publishSlugField.text = backend.targetSlug
+    }
+
+    function syncProviderBox() {
+        const idx = Math.max(0, backend.aiProviders.indexOf(backend.aiProvider))
+        if (providerBox.currentIndex !== idx)
+            providerBox.currentIndex = idx
+    }
+
+    Component.onCompleted: {
+        syncMetaFields()
+        syncPublishFields()
+        syncProviderBox()
+    }
+
     // Keep editor TextArea synchronized with backend changes (open, restore, AI stream)
     // without breaking cursor position during normal typing.
     Connections {
@@ -43,15 +88,22 @@ ApplicationWindow {
             editor.text = backend.editorBody
             editor.cursorPosition = 0
             win.syncLock = false
+            win.syncMetaFields()
+            win.syncPublishFields()
         }
+        function onMetaChanged() { win.syncMetaFields() }
+        function onPublishTargetChanged() { win.syncPublishFields() }
+        function onBlogsChanged() { win.syncPublishFields() }
+        function onAiProviderChanged() { win.syncProviderBox() }
+        function onAiProvidersChanged() { win.syncProviderBox() }
     }
 
     // Editor shortcuts use Ctrl/F-keys so typing works uninterrupted.
     Shortcut { sequence: "Ctrl+N"; onActivated: newDocDialog.open() }
-    Shortcut { sequence: "Ctrl+S"; onActivated: backend.saveDocument() }
+    Shortcut { sequence: "Ctrl+S"; enabled: backend.currentFile.length > 0; onActivated: backend.saveDocument() }
     Shortcut { sequence: "Ctrl+M"; onActivated: win.rightDrawer = (win.rightDrawer === 1 ? 0 : 1) }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.rightDrawer = (win.rightDrawer === 2 ? 0 : 2) }
-    Shortcut { sequence: "Ctrl+P"; onActivated: publishDialog.open() }
+    Shortcut { sequence: "Ctrl+P"; enabled: backend.currentFile.length > 0; onActivated: publishDialog.open() }
     Shortcut { sequence: "Ctrl+K"; onActivated: aiPromptField.forceActiveFocus() }
     Shortcut { sequence: "Ctrl+,"; onActivated: settingsDialog.open() }
     Shortcut { sequences: ["F1", "Ctrl+?"]; onActivated: helpPopup.open() }
@@ -423,7 +475,6 @@ ApplicationWindow {
                                 objectName: "providerBox"
                                 Layout.preferredWidth: 140
                                 model: backend.aiProviders
-                                currentIndex: Math.max(0, backend.aiProviders.indexOf(backend.aiProvider))
                                 onActivated: backend.aiProvider = currentText
                             }
 
@@ -515,78 +566,89 @@ ApplicationWindow {
                                     }
 
                                     TextField {
+                                        id: metaTitleField
+                                        objectName: "metaTitleField"
                                         Layout.fillWidth: true
                                         placeholderText: qsTr("Title")
-                                        text: backend.meta.title || ""
                                         onTextEdited: backend.setMetaField("title", text)
                                     }
 
                                     TextField {
+                                        id: metaDateField
+                                        objectName: "metaDateField"
                                         Layout.fillWidth: true
                                         placeholderText: qsTr("Date (YYYY-MM-DD)")
-                                        text: backend.meta.date || ""
                                         onTextEdited: backend.setMetaField("date", text)
                                     }
 
                                     TextField {
+                                        id: metaUpdatedField
+                                        objectName: "metaUpdatedField"
                                         Layout.fillWidth: true
                                         placeholderText: qsTr("Updated (YYYY-MM-DD)")
-                                        text: backend.meta.updated || ""
                                         onTextEdited: backend.setMetaField("updated", text)
                                     }
 
                                     TextField {
+                                        id: metaTagsField
+                                        objectName: "metaTagsField"
                                         Layout.fillWidth: true
                                         placeholderText: qsTr("Tags (comma separated)")
-                                        text: backend.meta.tags || ""
                                         onTextEdited: backend.setMetaField("tags", text)
                                     }
 
                                     TextField {
+                                        id: metaSummaryField
+                                        objectName: "metaSummaryField"
                                         Layout.fillWidth: true
                                         placeholderText: qsTr("Summary")
-                                        text: backend.meta.summary || ""
                                         onTextEdited: backend.setMetaField("summary", text)
                                     }
 
                                     TextField {
+                                        id: metaImageField
+                                        objectName: "metaImageField"
                                         Layout.fillWidth: true
                                         placeholderText: qsTr("Image (cover.jpg or URL)")
-                                        text: backend.meta.image || ""
                                         onTextEdited: backend.setMetaField("image", text)
                                     }
 
                                     TextField {
+                                        id: metaSlugField
+                                        objectName: "metaSlugField"
                                         Layout.fillWidth: true
                                         placeholderText: qsTr("Slug")
-                                        text: backend.meta.slug || ""
                                         onTextEdited: backend.setMetaField("slug", text)
                                     }
 
                                     TextField {
+                                        id: metaUrlField
+                                        objectName: "metaUrlField"
                                         Layout.fillWidth: true
                                         placeholderText: qsTr("URL override")
-                                        text: backend.meta.url || ""
                                         onTextEdited: backend.setMetaField("url", text)
                                     }
 
                                     TextField {
+                                        id: metaLayoutField
+                                        objectName: "metaLayoutField"
                                         Layout.fillWidth: true
                                         placeholderText: qsTr("Layout")
-                                        text: backend.meta.layout || ""
                                         onTextEdited: backend.setMetaField("layout", text)
                                     }
 
                                     TextField {
+                                        id: metaWeightField
+                                        objectName: "metaWeightField"
                                         Layout.fillWidth: true
                                         placeholderText: qsTr("Weight (pages only)")
-                                        text: backend.meta.weight || ""
                                         onTextEdited: backend.setMetaField("weight", text)
                                     }
 
                                     CheckBox {
+                                        id: metaDraftCheck
+                                        objectName: "metaDraftCheck"
                                         text: qsTr("Draft (hide from live site)")
-                                        checked: backend.meta.draft === true
                                         onToggled: backend.setMetaField("draft", checked)
                                     }
                                 }
@@ -803,7 +865,10 @@ ApplicationWindow {
             border.color: theme.colors.selection || theme.foreground
             radius: theme.radius
         }
-        onOpened: backend.refreshBlogs()
+        onOpened: {
+            backend.refreshBlogs()
+            win.syncPublishFields()
+        }
 
         ColumnLayout {
             implicitWidth: 360
@@ -820,24 +885,27 @@ ApplicationWindow {
             }
 
             ComboBox {
+                id: publishBlogBox
+                objectName: "publishBlogBox"
                 Layout.fillWidth: true
                 visible: backend.blogs.length > 0
                 model: backend.blogs
-                currentIndex: Math.max(0, backend.blogs.indexOf(backend.targetBlog))
                 onActivated: backend.targetBlog = currentText
             }
 
             ComboBox {
+                id: publishKindBox
+                objectName: "publishKindBox"
                 Layout.fillWidth: true
                 model: ["posts", "pages"]
-                currentIndex: backend.targetKind === "pages" ? 1 : 0
                 onActivated: backend.targetKind = currentText
             }
 
             TextField {
+                id: publishSlugField
+                objectName: "publishSlugField"
                 Layout.fillWidth: true
                 placeholderText: qsTr("Slug")
-                text: backend.targetSlug
                 onTextEdited: backend.targetSlug = text
             }
 
@@ -902,6 +970,10 @@ ApplicationWindow {
             radius: theme.radius
         }
         standardButtons: Dialog.Save | Dialog.Cancel
+        onOpened: {
+            geminiKeyField.text = ""
+            anthropicKeyField.text = ""
+        }
         onAccepted: backend.saveApiKeys(geminiKeyField.text, anthropicKeyField.text)
 
         ColumnLayout {

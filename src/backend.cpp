@@ -26,6 +26,8 @@ Backend::Backend(const QString &workspacePath, const QString &blogsRoot, QObject
 
     connect(&m_ai, &AiEngine::busyChanged, this, [this](bool) { emit aiStateChanged(); });
     connect(&m_ai, &AiEngine::chunkReceived, this, [this](const QString &chunk) {
+        if (m_currentFile != m_aiTargetFile)
+            return;
         m_aiStreamBuffer += chunk;
         // Stream directly into the active editor buffer so edits appear live in-window.
         m_body = m_aiStreamBuffer;
@@ -34,6 +36,12 @@ Backend::Backend(const QString &workspacePath, const QString &blogsRoot, QObject
         emit aiStateChanged();
     });
     connect(&m_ai, &AiEngine::finished, this, [this](const QString &fullText, bool ok, const QString &error) {
+        if (m_currentFile != m_aiTargetFile) {
+            m_aiTargetFile.clear();
+            emit aiStateChanged();
+            return;
+        }
+        m_aiTargetFile.clear();
         if (ok) {
             m_body = fullText;
             m_aiPendingReview = true;
@@ -210,8 +218,12 @@ bool Backend::createDocument(const QString &name) {
 }
 
 bool Backend::openDocument(const QString &relativePath) {
-    if (relativePath.isEmpty())
+    if (relativePath.isEmpty() || relativePath.contains('/') || relativePath.contains('\\') || relativePath.contains(".."))
         return false;
+    if (m_ai.isBusy()) {
+        m_aiTargetFile.clear();
+        m_ai.cancel();
+    }
     const QString fullPath = m_workspace + "/" + relativePath;
     QFile file(fullPath);
     if (!file.open(QIODevice::ReadOnly)) {
@@ -225,7 +237,7 @@ bool Backend::openDocument(const QString &relativePath) {
     m_meta = parsed.meta;
     m_extraLines = parsed.extraLines;
     m_body = parsed.body;
-    m_savedRaw = raw;
+    m_savedRaw = composedRaw();
     m_aiPendingReview = false;
     m_aiError.clear();
     m_aiStreamBuffer.clear();
@@ -261,6 +273,8 @@ bool Backend::saveDocument(const QString &commitMessage) {
         return true;
     }
     refreshVersions();
+    if (!m_selectedVersionHash.isEmpty())
+        previewVersion(m_selectedVersionHash);
     setStatus(tr("Saved %1.").arg(m_currentFile));
     return true;
 }
@@ -318,6 +332,7 @@ void Backend::runAi(const QString &instruction) {
 
     // Snapshot current state in git before letting the AI stream changes in place.
     saveDocument("Pre-AI snapshot: " + trimmed.left(48));
+    m_aiTargetFile = m_currentFile;
     m_aiPreBody = m_body;
     m_aiStreamBuffer.clear();
     m_aiLastInstruction = trimmed;
@@ -434,7 +449,8 @@ void Backend::applyLinkForCurrent() {
     m_targetBlog = entry.value("blog").toString();
     if (m_targetBlog.isEmpty() && !m_blogs.isEmpty())
         m_targetBlog = m_blogs.first();
-    m_targetKind = entry.value("kind", "posts").toString();
+    const QString rawKind = entry.value("kind", "posts").toString();
+    m_targetKind = (rawKind == "pages") ? QStringLiteral("pages") : QStringLiteral("posts");
     const QString defaultSlug = m_meta.value("slug").toString().isEmpty()
         ? FrontMatter::slugify(m_currentFile)
         : m_meta.value("slug").toString();

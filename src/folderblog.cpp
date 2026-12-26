@@ -8,6 +8,16 @@
 
 FolderBlog::FolderBlog(QObject *parent) : QObject(parent), m_blogsRoot(QDir::homePath() + "/Blogs") {}
 
+FolderBlog::~FolderBlog() {
+    if (m_checkProcess) {
+        m_checkProcess->disconnect();
+        if (m_checkProcess->state() != QProcess::NotRunning) {
+            m_checkProcess->kill();
+            m_checkProcess->waitForFinished(1000);
+        }
+    }
+}
+
 void FolderBlog::setBlogsRoot(const QString &path) {
     m_blogsRoot = path;
 }
@@ -32,11 +42,16 @@ bool FolderBlog::publishFile(const QString &blog, const QString &kind, const QSt
             *error = tr("Choose a blog before publishing.");
         return false;
     }
+    if (blog.contains('/') || blog.contains('\\') || blog.contains("..")) {
+        if (error)
+            *error = tr("Invalid blog name: %1").arg(blog);
+        return false;
+    }
     const QString safeKind = (kind == "pages") ? QStringLiteral("pages") : QStringLiteral("posts");
     QString cleanSlug = slug.trimmed();
     if (cleanSlug.endsWith(".md"))
         cleanSlug.chop(3);
-    if (cleanSlug.isEmpty() || cleanSlug.contains('/') || cleanSlug.contains("..")) {
+    if (cleanSlug.isEmpty() || cleanSlug.contains('/') || cleanSlug.contains('\\') || cleanSlug.contains("..")) {
         if (error)
             *error = tr("Invalid slug: %1").arg(slug);
         return false;
@@ -73,22 +88,42 @@ void FolderBlog::checkBlog(const QString &blog) {
         emit checkFinished(true, tr("Published (folderblog CLI not found for check)."));
         return;
     }
+    if (blog.isEmpty() || blog.contains('/') || blog.contains('\\') || blog.contains("..")) {
+        emit checkFinished(false, tr("Invalid blog name: %1").arg(blog));
+        return;
+    }
     const QString blogDir = m_blogsRoot + "/" + blog;
     if (!QDir(blogDir).exists()) {
         emit checkFinished(false, tr("Blog folder %1 does not exist.").arg(blogDir));
         return;
     }
+    if (m_checkProcess) {
+        m_checkProcess->disconnect();
+        if (m_checkProcess->state() != QProcess::NotRunning) {
+            m_checkProcess->kill();
+            m_checkProcess->waitForFinished(1000);
+        }
+        m_checkProcess->deleteLater();
+        m_checkProcess.clear();
+    }
     auto *proc = new QProcess(this);
+    m_checkProcess = proc;
     proc->setWorkingDirectory(blogDir);
     connect(proc, qOverload<int, QProcess::ExitStatus>(&QProcess::finished), this,
             [this, proc](int exitCode, QProcess::ExitStatus status) {
+                if (m_checkProcess != proc)
+                    return;
+                m_checkProcess.clear();
                 const QString out = QString::fromUtf8(proc->readAllStandardOutput()).trimmed();
                 const QString err = QString::fromUtf8(proc->readAllStandardError()).trimmed();
                 proc->deleteLater();
                 const bool ok = (status == QProcess::NormalExit && exitCode == 0);
                 emit checkFinished(ok, err.isEmpty() ? out : err);
             });
-    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError) {
+    connect(proc, &QProcess::errorOccurred, this, [this, proc](QProcess::ProcessError errCode) {
+        if (m_checkProcess != proc || errCode != QProcess::FailedToStart)
+            return;
+        m_checkProcess.clear();
         const QString err = proc->errorString();
         proc->deleteLater();
         emit checkFinished(false, err);

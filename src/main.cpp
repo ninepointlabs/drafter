@@ -1,5 +1,7 @@
-// drafter — one line on what it does.
+// Drafter — plain Markdown writer with git history, AI editing, and folderblog publishing.
 
+#include <QDir>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QIcon>
 #include <QKeySequence>
@@ -17,7 +19,7 @@
 int main(int argc, char *argv[]) {
     QGuiApplication app(argc, argv);
     app.setApplicationName("drafter");
-    app.setApplicationVersion("0.1.0");
+    app.setApplicationVersion("0.1.1");
 
     // Matches the window to drafter.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon. The compiled-in copy covers
@@ -34,6 +36,16 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend;
+
+    const QStringList args = app.arguments();
+    if (args.size() > 1) {
+        const QFileInfo argInfo(args[1]);
+        if (argInfo.exists() && argInfo.isFile()) {
+            const QString rel = QDir(backend.workspacePath()).relativeFilePath(argInfo.canonicalFilePath());
+            if (!rel.isEmpty() && !rel.startsWith("..") && !rel.contains('/'))
+                backend.openDocument(rel);
+        }
+    }
 
     QQmlApplicationEngine engine;
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
